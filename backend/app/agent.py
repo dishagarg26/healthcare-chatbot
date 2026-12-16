@@ -462,7 +462,10 @@ def _run_local_agent(
                 sections.append("**Recommended Specialists:**\n" + "\n".join(lines))
 
     # 3. Appointments check
-    if any(word in q for word in ["appointment", "consultation", "schedule", "meet link"]) and not sections:
+    if (
+        any(word in q for word in ["appointment", "schedule", "meet link"])
+        or ("consultation" in q and "transcript" not in q)
+    ) and not sections:
         appts = json.loads(toolkit.get_my_appointments())
         a_list = appts.get("appointments", [])
         c_list = appts.get("consultations", [])

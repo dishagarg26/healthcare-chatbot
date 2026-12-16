@@ -66,7 +66,11 @@ def chunk_text(text: str, max_chars: int = 420, overlap: int = 80) -> list[str]:
             chunks.append(chunk)
         if end >= len(cleaned):
             break
-        start = max(start + 1, end - overlap)
+        next_start = max(start + 1, end - overlap)
+        space_idx = cleaned.find(" ", next_start)
+        if space_idx != -1 and space_idx < end:
+            next_start = space_idx + 1
+        start = next_start
     return chunks
 
 
@@ -303,11 +307,11 @@ def _local_hybrid_search(
             denom = freq + k1 * (1.0 - b + b * (dl / avg_dl))
             bm25 += idf * ((freq * (k1 + 1.0)) / denom) * min(q_count, 2)
 
-        # Normalize against query length & add exact phrase boost
+        # Normalize smoothly into (0, 1) while preserving raw ranking precision
         overlap = len(set(query_tf.keys()) & set(tf.keys())) / max(len(set(query_tf.keys())), 1)
         phrase_boost = 0.25 if q_lower in row["content"].lower() else 0.0
-        raw_score = bm25 * 0.35 + overlap * 0.65 + phrase_boost
-        score = round(min(0.99, raw_score / (1.0 + 0.25 * raw_score) + overlap * 0.25), 4)
+        raw_score = bm25 * 0.45 + overlap * 0.8 + phrase_boost
+        score = round(raw_score / (1.0 + 0.55 * raw_score), 4)
 
         if score > 0.05:
             scored.append(
@@ -318,12 +322,13 @@ def _local_hybrid_search(
                     "source_id": row["source_id"],
                     "content": row["content"],
                     "score": score,
+                    "_raw": raw_score,
                     "backend": "local_hybrid_bm25",
                 }
             )
 
-    scored.sort(key=lambda item: item["score"], reverse=True)
-    return scored[:top_k]
+    scored.sort(key=lambda item: item["_raw"], reverse=True)
+    return [{k: v for k, v in item.items() if k != "_raw"} for item in scored[:top_k]]
 
 
 def search_rag(

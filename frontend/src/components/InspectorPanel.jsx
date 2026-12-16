@@ -8,10 +8,13 @@ import {
   FileText,
   Calendar,
   AlertTriangle,
+  Building2,
+  Stethoscope,
+  MapPin,
 } from 'lucide-react';
 import { api } from '../api';
 
-export default function InspectorPanel({ patientId, records, lastTrace }) {
+export default function InspectorPanel({ patientId, records, lastTrace, directory }) {
   const [activeTab, setActiveTab] = useState('trace');
   const [ragQuery, setRagQuery] = useState('');
   const [ragHits, setRagHits] = useState(null);
@@ -33,25 +36,26 @@ export default function InspectorPanel({ patientId, records, lastTrace }) {
 
   return (
     <aside className="flex flex-col bg-white border-l border-slate-200 h-full overflow-hidden">
-      <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70">
+      <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/80">
         <h2 className="text-sm font-semibold text-slate-800">RAG &amp; Tool Inspector</h2>
-        <p className="text-xs text-slate-500">Live execution trace, vector chunks &amp; EHR context</p>
+        <p className="text-xs text-slate-500">Live execution trace, vector chunks, EHR &amp; directory</p>
       </div>
 
-      <div className="grid grid-cols-3 border-b border-slate-200 text-xs font-medium">
+      <div className="grid grid-cols-4 border-b border-slate-200 text-[11px] font-medium">
         {[
           { id: 'trace', label: 'Trace', icon: Wrench },
           { id: 'ehr', label: 'EHR Data', icon: Database },
           { id: 'search', label: 'RAG Probe', icon: FileSearch },
+          { id: 'network', label: 'Care Net', icon: Building2 },
         ].map(({ id, label, icon }) => {
           const IconComponent = icon;
           return (
             <button
               key={id}
               onClick={() => setActiveTab(id)}
-              className={`flex items-center justify-center gap-1.5 py-2.5 border-b-2 transition-colors ${
+              className={`flex items-center justify-center gap-1 py-2.5 border-b-2 transition-colors ${
                 activeTab === id
-                  ? 'border-blue-600 text-blue-700 bg-blue-50/50'
+                  ? 'border-blue-600 text-blue-700 bg-blue-50/60'
                   : 'border-transparent text-slate-600 hover:bg-slate-50'
               }`}
             >
@@ -67,7 +71,7 @@ export default function InspectorPanel({ patientId, records, lastTrace }) {
           <>
             {!lastTrace ? (
               <div className="text-slate-500 bg-slate-50 border border-dashed border-slate-200 rounded-xl p-4 text-center">
-                Send a message to inspect tool calls, arguments, and retrieved RAG chunks in real time.
+                Send a message or click a sample prompt to inspect live tool calls, arguments, and retrieved RAG chunks.
               </div>
             ) : (
               <>
@@ -104,7 +108,7 @@ export default function InspectorPanel({ patientId, records, lastTrace }) {
                     Retrieved RAG Chunks ({lastTrace.retrieved_sources?.length || 0})
                   </h3>
                   {(!lastTrace.retrieved_sources || lastTrace.retrieved_sources.length === 0) ? (
-                    <p className="text-slate-500 italic">No vector/BM25 search needed for this turn.</p>
+                    <p className="text-slate-500 italic">Structured tools answered this turn directly.</p>
                   ) : (
                     <div className="space-y-2">
                       {lastTrace.retrieved_sources.map((src) => (
@@ -130,12 +134,19 @@ export default function InspectorPanel({ patientId, records, lastTrace }) {
           <div className="space-y-4">
             <div className="border border-slate-200 rounded-lg p-3 bg-slate-50 space-y-1">
               <div className="font-semibold text-slate-800 text-sm">{records.patient.full_name}</div>
-              <div className="text-slate-600">ABHA: {records.patient.abha_id} | Blood: {records.patient.blood_group}</div>
+              <div className="text-slate-600">
+                ABHA: {records.patient.abha_id} | Blood: {records.patient.blood_group}
+              </div>
               <div className="text-rose-700 font-medium flex items-center gap-1 pt-1">
-                <AlertTriangle className="w-3.5 h-3.5" />
+                <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 Allergies: {records.patient.known_allergies}
               </div>
               <div className="text-slate-600">Conditions: {records.patient.chronic_conditions}</div>
+              {records.patient.current_medications?.length > 0 && (
+                <div className="text-slate-600">
+                  Meds: {records.patient.current_medications.join(', ')}
+                </div>
+              )}
             </div>
 
             <div>
@@ -158,8 +169,12 @@ export default function InspectorPanel({ patientId, records, lastTrace }) {
                         {t.risk_level} ({Math.round((t.confidence || 0) * 100)}%)
                       </span>
                     </div>
-                    <div className="text-slate-600 mt-1">AI: {t.prediction_label} | Status: {t.status}</div>
-                    {t.doctor_notes && <div className="text-slate-700 mt-1 italic">&ldquo;{t.doctor_notes}&rdquo;</div>}
+                    <div className="text-slate-600 mt-1">
+                      AI: {t.prediction_label} | Status: {t.status}
+                    </div>
+                    {t.doctor_notes && (
+                      <div className="text-slate-700 mt-1 italic">&ldquo;{t.doctor_notes}&rdquo;</div>
+                    )}
                   </div>
                 ))}
               </div>
@@ -204,7 +219,7 @@ export default function InspectorPanel({ patientId, records, lastTrace }) {
         {activeTab === 'search' && (
           <div className="space-y-3">
             <p className="text-slate-600">
-              Query the patient-isolated RAG index directly to verify chunk retrieval &amp; scoring.
+              Query the patient-isolated RAG index directly to verify chunk retrieval &amp; BM25/vector scoring.
             </p>
             <form onSubmit={handleDirectSearch} className="flex gap-1.5">
               <input
@@ -234,7 +249,7 @@ export default function InspectorPanel({ patientId, records, lastTrace }) {
                       <div className="flex items-center justify-between">
                         <span className="font-semibold text-slate-800">{hit.title}</span>
                         <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-800">
-                          {hit.score} ({hit.backend})
+                          {hit.score}
                         </span>
                       </div>
                       <p className="mt-1 text-slate-700">{hit.content}</p>
@@ -243,6 +258,65 @@ export default function InspectorPanel({ patientId, records, lastTrace }) {
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {activeTab === 'network' && (
+          <div className="space-y-4">
+            <div>
+              <h3 className="font-semibold text-slate-700 mb-2 flex items-center gap-1.5">
+                <Stethoscope className="w-3.5 h-3.5 text-blue-600" />
+                Specialist Doctors ({directory?.doctors?.length || 0})
+              </h3>
+              <div className="space-y-2">
+                {(directory?.doctors || []).map((d) => (
+                  <div key={d.id} className="border border-slate-200 rounded-lg p-2.5 bg-slate-50">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-800">Dr. {d.full_name}</span>
+                      <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-semibold">
+                        {d.specialization}
+                      </span>
+                    </div>
+                    <div className="text-slate-600 mt-1">{d.hospital_name}</div>
+                    <div className="text-slate-500 mt-1 flex items-center justify-between">
+                      <span>{d.years_of_experience} yrs exp</span>
+                      {d.distance_km != null && (
+                        <span className="flex items-center gap-0.5 text-blue-700 font-medium">
+                          <MapPin className="w-3 h-3" /> {d.distance_km} km
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h3 className="font-semibold text-slate-700 mb-2 flex items-center gap-1.5">
+                <Building2 className="w-3.5 h-3.5 text-emerald-600" />
+                Diagnostic Centers ({directory?.practitioners?.length || 0})
+              </h3>
+              <div className="space-y-2">
+                {(directory?.practitioners || []).map((p) => (
+                  <div key={p.id} className="border border-slate-200 rounded-lg p-2.5 bg-slate-50">
+                    <div className="font-semibold text-slate-800">{p.diagnostic_center_name}</div>
+                    <div className="text-slate-600 mt-0.5">{p.center_location}</div>
+                    <div className="flex flex-wrap gap-1 mt-1.5">
+                      {p.services_offered.map((s) => (
+                        <span key={s} className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px]">
+                          {s}
+                        </span>
+                      ))}
+                    </div>
+                    {p.distance_km != null && (
+                      <div className="text-blue-700 font-medium mt-1 flex items-center gap-0.5">
+                        <MapPin className="w-3 h-3" /> {p.distance_km} km away
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </div>

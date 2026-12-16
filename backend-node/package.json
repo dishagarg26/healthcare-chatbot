@@ -1,0 +1,10 @@
+{
+  "name": "swasthya-health-rag-backend-node",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency Node.js 24 backend for Swasthya Health RAG Chatbot (uses built-in node:http, node:sqlite, node:test, and fetch)",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/rag_and_agent.test.js"
+  }
+}

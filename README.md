@@ -21,9 +21,17 @@ It preserves the multi-tool medical assistant, patient-scoped RAG retrieval, Hav
 
 ```text
 swasthya-health-rag/
-├── backend/
+├── backend-node/          # Zero-dependency Node.js 24 backend (node:http + node:sqlite + node:test)
+│   ├── src/
+│   │   ├── server.js      # HTTP server & API routes
+│   │   ├── agent.js       # 9 medical tools + Gemini/Local dual-mode router
+│   │   ├── rag.js         # Chunking, local hybrid BM25, optional Pinecone+Gemini
+│   │   └── db.js          # Built-in node:sqlite schema & demo dataset
+│   └── tests/
+│       └── rag_and_agent.test.js
+├── backend/               # Python 3.11+ FastAPI equivalent backend
 │   ├── app/
-│   │   ├── main.py        # FastAPI routes (/health, /patients, /rag, /chatbot)
+│   │   ├── main.py        # FastAPI routes (/health, /patients, /directory, /rag, /chatbot)
 │   │   ├── agent.py       # 9 medical tools + Gemini/Local dual-mode router
 │   │   ├── rag.py         # Chunking, local hybrid BM25, optional Pinecone+Gemini
 │   │   ├── db.py          # SQLite schema & Indian healthcare demo dataset
@@ -49,7 +57,15 @@ swasthya-health-rag/
 
 ## Quickstart
 
-### 1. Backend (Python 3.11+ & FastAPI)
+### Option A: Zero-Dependency Node.js 24 Backend (Runs Immediately, No `pip` Needed)
+
+```powershell
+cd backend-node
+npm test     # Runs built-in node:test suite
+npm start    # Starts API on http://127.0.0.1:8000
+```
+
+### Option B: Python 3.11+ & FastAPI Backend
 
 ```powershell
 cd backend

@@ -15,6 +15,7 @@ async function request(path, options = {}) {
 export const api = {
   getHealth: () => request('/health'),
   listPatients: () => request('/patients'),
+  getDirectory: (lat, lon) => request(`/directory?lat=${lat}&lon=${lon}`),
   getPatientRecords: (patientId) => request(`/patients/${patientId}/records`),
   addTranscript: (patientId, payload) =>
     request(`/patients/${patientId}/transcripts`, {

@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from app.agent import LANGUAGE_NAMES, ask_chatbot
+from app.agent import LANGUAGE_NAMES, ask_chatbot, get_haversine_distance
 from app.config import settings
 from app.db import get_conn, init_db
 from app.rag import index_all_patients, index_patient_records, search_rag
@@ -116,6 +116,36 @@ def list_patients() -> list[dict[str, Any]]:
         }
         for r in rows
     ]
+
+
+@app.get("/api/directory")
+def get_directory(lat: float = 28.5672, lon: float = 77.21) -> dict[str, Any]:
+    with get_conn() as conn:
+        docs = conn.execute("SELECT * FROM doctors").fetchall()
+        pracs = conn.execute("SELECT * FROM practitioners").fetchall()
+    doctors = [
+        {
+            **dict(d),
+            "is_teleconsult_available": bool(d["is_teleconsult_available"]),
+            "distance_km": get_haversine_distance(lat, lon, float(d["latitude"]), float(d["longitude"]))
+            if d["latitude"] is not None and d["longitude"] is not None
+            else None,
+        }
+        for d in docs
+    ]
+    practitioners = [
+        {
+            **dict(p),
+            "services_offered": json.loads(p["services_offered"] or "[]"),
+            "distance_km": get_haversine_distance(lat, lon, float(p["latitude"]), float(p["longitude"]))
+            if p["latitude"] is not None and p["longitude"] is not None
+            else None,
+        }
+        for p in pracs
+    ]
+    doctors.sort(key=lambda d: d["distance_km"] if d["distance_km"] is not None else float("inf"))
+    practitioners.sort(key=lambda p: p["distance_km"] if p["distance_km"] is not None else float("inf"))
+    return {"doctors": doctors, "practitioners": practitioners}
 
 
 @app.get("/api/patients/{patient_id}/records")

@@ -10,6 +10,10 @@ import {
   Sparkles,
   Stethoscope,
   Loader2,
+  Trash2,
+  Wrench,
+  FileSearch,
+  AlertCircle,
 } from 'lucide-react';
 import { api } from './api';
 import InspectorPanel from './components/InspectorPanel';
@@ -28,6 +32,7 @@ export default function App() {
   const [patients, setPatients] = useState([]);
   const [selectedPatientId, setSelectedPatientId] = useState('');
   const [records, setRecords] = useState(null);
+  const [directory, setDirectory] = useState(null);
   const [language, setLanguage] = useState('en');
   const [messages, setMessages] = useState([
     {
@@ -45,9 +50,14 @@ export default function App() {
 
   const loadBootstrap = async () => {
     try {
-      const [h, pts] = await Promise.all([api.getHealth(), api.listPatients()]);
+      const [h, pts, dir] = await Promise.all([
+        api.getHealth(),
+        api.listPatients(),
+        api.getDirectory(coords.lat, coords.lng),
+      ]);
       setHealth(h);
       setPatients(pts);
+      setDirectory(dir);
       if (pts.length > 0 && !selectedPatientId) {
         setSelectedPatientId(pts[0].id);
       }
@@ -56,7 +66,7 @@ export default function App() {
         ...prev,
         {
           role: 'assistant',
-          content: `Backend connection pending (${err.message}). Start FastAPI on port 8000 to interact.`,
+          content: `Backend connection pending (${err.message}). Start the backend server on port 8000 to interact.`,
         },
       ]);
     }
@@ -88,6 +98,10 @@ export default function App() {
   }, [selectedPatientId]);
 
   useEffect(() => {
+    api.getDirectory(coords.lat, coords.lng).then(setDirectory).catch(() => {});
+  }, [coords.lat, coords.lng]);
+
+  useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
@@ -107,7 +121,14 @@ export default function App() {
         latitude: coords.lat,
         longitude: coords.lng,
       });
-      setMessages((prev) => [...prev, { role: 'assistant', content: res.reply }]);
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'assistant',
+          content: res.reply,
+          trace: res,
+        },
+      ]);
       setLastTrace(res);
       refreshPatientRecords(selectedPatientId);
     } catch (err) {
@@ -132,13 +153,15 @@ export default function App() {
     ]);
   };
 
+  const activePatient = patients.find((p) => p.id === selectedPatientId);
+
   return (
-    <div className="h-screen w-screen flex flex-col bg-slate-100 overflow-hidden">
+    <div className="min-h-screen lg:h-screen w-full flex flex-col bg-slate-100 lg:overflow-hidden">
       {/* Top Bar */}
       <header className="h-14 bg-white border-b border-slate-200 px-5 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center">
-            <Stethoscope className="w-4 h-4" />
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-600 to-teal-500 text-white flex items-center justify-center shadow-xs">
+            <Stethoscope className="w-5 h-5" />
           </div>
           <div>
             <h1 className="text-sm font-bold text-slate-900 leading-tight">
@@ -169,7 +192,7 @@ export default function App() {
       </header>
 
       {/* Main 3-column Workspace */}
-      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[270px_1fr_380px] min-h-0">
+      <div className="flex-1 grid grid-cols-1 lg:grid-cols-[270px_1fr_400px] min-h-0">
         {/* Left Sidebar */}
         <aside className="bg-white border-r border-slate-200 p-4 flex flex-col gap-4 overflow-y-auto">
           <div>
@@ -187,9 +210,14 @@ export default function App() {
                       : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
                   }`}
                 >
-                  <div className="font-semibold">{p.full_name}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5">
-                    {p.blood_group} • {p.chronic_conditions || 'No chronic conditions'}
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold">{p.full_name}</span>
+                    <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px] font-semibold">
+                      {p.blood_group}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+                    {p.chronic_conditions || 'No chronic conditions'}
                   </div>
                 </button>
               ))}
@@ -217,7 +245,7 @@ export default function App() {
           <button
             onClick={() => setShowAddModal(true)}
             disabled={!selectedPatientId}
-            className="w-full py-2 px-3 rounded-xl bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 flex items-center justify-center gap-1.5 disabled:opacity-50"
+            className="w-full py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
           >
             <Plus className="w-3.5 h-3.5" />
             Add &amp; Index Record
@@ -237,7 +265,30 @@ export default function App() {
         </aside>
 
         {/* Center Chat Area */}
-        <main className="flex flex-col min-h-0 bg-slate-50">
+        <main className="flex flex-col min-h-[500px] lg:min-h-0 bg-slate-50">
+          {activePatient && (
+            <div className="bg-white/90 border-b border-slate-200 px-5 py-2.5 flex items-center justify-between gap-4 text-xs">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="font-semibold text-slate-800 truncate">{activePatient.full_name}</span>
+                <span className="text-slate-400">|</span>
+                <span className="text-slate-600 truncate">ABHA: {activePatient.abha_id}</span>
+                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 font-medium">
+                  <AlertCircle className="w-3 h-3" />
+                  Allergies: {activePatient.known_allergies}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handlePatientSwitch(selectedPatientId)}
+                className="text-slate-500 hover:text-slate-800 flex items-center gap-1 shrink-0"
+                title="Clear conversation"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Reset
+              </button>
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto p-5 space-y-4">
             {messages.map((m, idx) => (
               <div
@@ -245,7 +296,7 @@ export default function App() {
                 className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`flex max-w-[82%] gap-2.5 ${
+                  className={`flex max-w-[85%] gap-2.5 ${
                     m.role === 'user' ? 'flex-row-reverse' : 'flex-row'
                   }`}
                 >
@@ -258,14 +309,41 @@ export default function App() {
                   >
                     {m.role === 'user' ? <User className="w-4 h-4" /> : <Bot className="w-4 h-4" />}
                   </div>
-                  <div
-                    className={`rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-xs ${
-                      m.role === 'user'
-                        ? 'bg-blue-600 text-white rounded-tr-xs'
-                        : 'bg-white border border-slate-200 text-slate-800 rounded-tl-xs'
-                    }`}
-                  >
-                    <ReactMarkdown>{m.content}</ReactMarkdown>
+                  <div className="space-y-1.5">
+                    <div
+                      className={`rounded-2xl px-4 py-3 text-sm leading-relaxed shadow-xs space-y-2 ${
+                        m.role === 'user'
+                          ? 'bg-blue-600 text-white rounded-tr-xs'
+                          : 'bg-white border border-slate-200 text-slate-800 rounded-tl-xs'
+                      }`}
+                    >
+                      <ReactMarkdown>{m.content}</ReactMarkdown>
+                    </div>
+                    {m.trace && (
+                      <div className="flex flex-wrap items-center gap-1.5 pl-1">
+                        {m.trace.tool_calls?.map((tc, i) => (
+                          <button
+                            key={i}
+                            type="button"
+                            onClick={() => setLastTrace(m.trace)}
+                            className="inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 hover:bg-blue-100"
+                          >
+                            <Wrench className="w-2.5 h-2.5" />
+                            {tc.tool}()
+                          </button>
+                        ))}
+                        {m.trace.retrieved_sources?.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setLastTrace(m.trace)}
+                            className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                          >
+                            <FileSearch className="w-2.5 h-2.5" />
+                            {m.trace.retrieved_sources.length} RAG sources
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
@@ -323,7 +401,12 @@ export default function App() {
         </main>
 
         {/* Right RAG & Tool Inspector */}
-        <InspectorPanel patientId={selectedPatientId} records={records} lastTrace={lastTrace} />
+        <InspectorPanel
+          patientId={selectedPatientId}
+          records={records}
+          lastTrace={lastTrace}
+          directory={directory}
+        />
       </div>
 
       {showAddModal && (
