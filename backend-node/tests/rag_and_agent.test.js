@@ -127,3 +127,58 @@ test('nearby doctors and diagnostic appointment booking', async () => {
     assert.ok(bookJson.reply.includes('Booked an in-person diagnostic appointment'));
   });
 });
+
+test('prescription upload extracts medicines/precautions and powers RAG Q&A', async () => {
+  await withServer(async (baseUrl) => {
+    const rxText = [
+      'Rx - Dr. Rajeshwar Singh',
+      'Date: 2026-12-16',
+      'Medicines:',
+      '1. Tab Aceclofenac 100mg - 1 tablet twice daily after meals for 7 days',
+      '2. Cap Pantoprazole 40mg - 1 capsule before breakfast for 7 days',
+      'Precautions & Diet:',
+      '- Immobilize right wrist with splint for 2 weeks; avoid lifting heavy objects.',
+      'Follow-up: Return after 15 days for repeat wrist X-ray.',
+    ].join('\n');
+
+    const uploadRes = await fetch(`${baseUrl}/api/patients/pat-rohan-003/prescriptions`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        file_name: 'wrist_rx.txt',
+        mime_type: 'text/plain',
+        file_base64: Buffer.from(rxText, 'utf8').toString('base64'),
+      }),
+    });
+    assert.equal(uploadRes.status, 200);
+    const uploaded = await uploadRes.json();
+    assert.equal(uploaded.medicines.length, 2);
+    assert.ok(uploaded.precautions.some((p) => p.includes('splint')));
+
+    const askRes = await fetch(`${baseUrl}/api/chatbot/query`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        patient_id: 'pat-rohan-003',
+        message: 'What medicines and precautions were prescribed in my uploaded prescription?',
+      }),
+    });
+    assert.equal(askRes.status, 200);
+    const askJson = await askRes.json();
+    assert.ok(askJson.reply.includes('Aceclofenac'));
+    assert.ok(askJson.reply.includes('15 days'));
+  });
+});
+
+test('doctor patient ID lookup generates automated visit summary', async () => {
+  await withServer(async (baseUrl) => {
+    const sumRes = await fetch(`${baseUrl}/api/doctor/patient-summary?q=pat-aarav-001`);
+    assert.equal(sumRes.status, 200);
+    const summary = await sumRes.json();
+    assert.equal(summary.patient.id, 'pat-aarav-001');
+    assert.ok(summary.executive_summary.includes('Penicillin'));
+    assert.ok(summary.previous_visit_issues.some((s) => s.toLowerCase().includes('cough')));
+    assert.ok(summary.prescribed_medicines.length >= 1);
+    assert.ok(summary.follow_up_instructions.length >= 1);
+  });
+});

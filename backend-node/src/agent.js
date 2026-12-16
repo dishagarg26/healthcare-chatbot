@@ -344,6 +344,34 @@ export class AgentToolkit {
       db.close();
     }
   }
+
+  getPatientPrescriptions() {
+    const db = openDb(this.dbPath);
+    try {
+      const rows = db
+        .prepare('SELECT * FROM prescriptions WHERE patient_id = ? ORDER BY visit_date DESC, created_at DESC')
+        .all(this.patientId);
+      return this._record(
+        'get_patient_prescriptions',
+        { patient_id: this.patientId },
+        {
+          prescriptions: rows.map((rx) => ({
+            id: rx.id,
+            doctor_name: rx.doctor_name,
+            visit_date: rx.visit_date,
+            file_name: rx.file_name,
+            medicines: JSON.parse(rx.medicines_json || '[]'),
+            precautions: JSON.parse(rx.precautions_json || '[]'),
+            follow_up_instructions: rx.follow_up_instructions,
+            extraction_method: rx.extraction_method,
+            raw_text: rx.raw_text,
+          })),
+        }
+      );
+    } finally {
+      db.close();
+    }
+  }
 }
 
 function inferSpecialization(text) {
@@ -448,7 +476,28 @@ async function runLocalAgent(toolkit, message, latitude, longitude, voiceMode) {
     }
   }
 
-  if (['allerg', 'blood', 'chronic', 'medic', 'history', 'profile', 'surger'].some((w) => q.includes(w))) {
+  if (
+    ['prescri', 'rx', 'medic', 'tablet', 'capsule', 'pill', 'dose', 'dosage', 'precaut', 'diet', 'avoid', 'food', 'follow-up', 'follow up'].some(
+      (w) => q.includes(w)
+    )
+  ) {
+    const { prescriptions } = toolkit.getPatientPrescriptions();
+    if (prescriptions.length > 0) {
+      const latest = prescriptions[0];
+      const medsLines = (latest.medicines || []).map(
+        (m) => `- **${m.name}** — ${m.dosage || 'As directed'} ${m.frequency ? `(${m.frequency})` : ''} ${m.duration ? `[${m.duration}]` : ''} ${m.notes ? `— *${m.notes}*` : ''}`.trim()
+      );
+      const precLines = (latest.precautions || []).map((p) => `- ${p}`);
+      sections.push(
+        `**From Your Uploaded Prescription (${latest.doctor_name}, ${latest.visit_date}):**\n` +
+          (medsLines.length ? `**Medicines & Dosage:**\n${medsLines.join('\n')}\n\n` : '') +
+          (precLines.length ? `**Precautions & Lifestyle Advice:**\n${precLines.join('\n')}\n\n` : '') +
+          `**Follow-Up:** ${latest.follow_up_instructions || 'As advised'}`
+      );
+    }
+  }
+
+  if (['allerg', 'blood', 'chronic', 'history', 'profile', 'surger'].some((w) => q.includes(w))) {
     const prof = toolkit.getPatientDetails();
     if (!prof.error) {
       const meds = (prof.current_medications || []).join(', ') || 'None';
@@ -475,9 +524,10 @@ async function runLocalAgent(toolkit, message, latitude, longitude, voiceMode) {
 
   const shouldSearchRag =
     sections.length === 0 ||
-    ['symptom', 'meeting', 'transcript', 'doctor say', 'note', 'cough', 'pain', 'record', 'summary', 'explain'].some((w) =>
-      q.includes(w)
-    );
+    [
+      'symptom', 'meeting', 'transcript', 'doctor say', 'note', 'cough', 'pain',
+      'record', 'summary', 'explain', 'prescri', 'rx', 'medic', 'precaut', 'diet', 'follow',
+    ].some((w) => q.includes(w));
 
   if (shouldSearchRag) {
     const ragRes = await toolkit.searchPatientRecords({ query: message });
@@ -546,6 +596,7 @@ const GEMINI_TOOLS = [
       },
       { name: 'get_reports_status', description: 'Fetches diagnostic tests and AI risk status.' },
       { name: 'get_active_referrals', description: 'Fetches specialist referrals.' },
+      { name: 'get_patient_prescriptions', description: 'Fetches uploaded handwritten/digital prescriptions, medicines, dosages, precautions, and follow-up instructions.' },
     ],
   },
 ];
@@ -570,6 +621,8 @@ async function executeToolCall(toolkit, name, args = {}) {
       return toolkit.getReportsStatus();
     case 'get_active_referrals':
       return toolkit.getActiveReferrals();
+    case 'get_patient_prescriptions':
+      return toolkit.getPatientPrescriptions();
     default:
       return { error: `Unknown tool ${name}` };
   }

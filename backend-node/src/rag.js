@@ -12,6 +12,12 @@ const MEDICAL_SYNONYMS = {
   xray: ['radiograph', 'scan', 'imaging', 'mammogram'],
   doctor: ['review', 'notes', 'consultation', 'transcript'],
   transcript: ['meeting', 'consultation', 'conversation'],
+  prescription: ['prescribed', 'rx', 'medicine', 'medicines', 'dosage', 'precaution', 'precautions', 'followup'],
+  prescribed: ['prescription', 'rx', 'medicine', 'medicines', 'tablet', 'capsule'],
+  dosage: ['dose', 'tablet', 'daily', 'morning', 'night', 'meals', 'frequency'],
+  precaution: ['precautions', 'avoid', 'diet', 'lifestyle', 'warning', 'allergy'],
+  precautions: ['precaution', 'avoid', 'diet', 'lifestyle', 'warning'],
+  diet: ['food', 'avoid', 'drink', 'precautions', 'lifestyle'],
 };
 
 export function tokenize(text) {
@@ -139,6 +145,28 @@ export function indexPatientRecords(patientId, customDbPath = null) {
         title: `Consultation Transcript (${tr.consultation_date})`,
         fullText: trText,
         extraMeta: { consultation_date: tr.consultation_date },
+      }).length;
+    }
+
+    const prescriptions = db.prepare('SELECT * FROM prescriptions WHERE patient_id = ?').all(patientId);
+    for (const rx of prescriptions) {
+      const meds = JSON.parse(rx.medicines_json || '[]')
+        .map((m) => `${m.name} (${m.dosage || ''} ${m.frequency || ''} ${m.duration || ''} ${m.notes || ''})`.trim())
+        .join('; ');
+      const precautions = JSON.parse(rx.precautions_json || '[]').join('; ');
+      const rxText =
+        `Prescription from ${rx.doctor_name || 'Doctor'} on ${rx.visit_date} (File: ${rx.file_name || 'uploaded'}).\n` +
+        `Prescribed Medicines & Dosage: ${meds || 'See raw text'}.\n` +
+        `Precautions & Dietary/Lifestyle Advice: ${precautions || 'None listed'}.\n` +
+        `Follow-up Instructions: ${rx.follow_up_instructions || 'None listed'}.\n` +
+        `Raw Prescription Text: ${rx.raw_text}`;
+      total += upsertLocalChunks(db, {
+        patientId,
+        sourceType: 'prescription',
+        sourceId: rx.id,
+        title: `Prescription - ${rx.doctor_name || 'Doctor'} (${rx.visit_date})`,
+        fullText: rxText,
+        extraMeta: { visit_date: rx.visit_date, doctor_name: rx.doctor_name },
       }).length;
     }
 

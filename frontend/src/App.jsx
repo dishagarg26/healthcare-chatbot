@@ -14,20 +14,26 @@ import {
   Wrench,
   FileSearch,
   AlertCircle,
+  Upload,
+  ClipboardList,
+  MessageSquareHeart,
 } from 'lucide-react';
 import { api } from './api';
 import InspectorPanel from './components/InspectorPanel';
 import AddRecordModal from './components/AddRecordModal';
+import PrescriptionUploadModal from './components/PrescriptionUploadModal';
+import DoctorDashboard from './components/DoctorDashboard';
 
 const SAMPLE_PROMPTS = [
+  'What medicines and dosages are in my uploaded prescription?',
+  'What dietary precautions and follow-up instructions did my doctor give?',
   'What symptoms did I mention in my last meeting, and what are my allergies?',
   'Check my diagnostic test reports and doctor notes',
   'Find nearby TB specialists',
-  'Check my active referrals and upcoming appointments',
-  'Book a diagnostic appointment at a nearby center',
 ];
 
 export default function App() {
+  const [activeView, setActiveView] = useState('patient');
   const [health, setHealth] = useState(null);
   const [patients, setPatients] = useState([]);
   const [selectedPatientId, setSelectedPatientId] = useState('');
@@ -38,13 +44,14 @@ export default function App() {
     {
       role: 'assistant',
       content:
-        'Hello! I am the **Swasthya Setu Health RAG Assistant**. Select a patient on the left and ask about diagnostic reports, consultation transcripts, allergies, referrals, or nearby doctors.',
+        'Hello! I am the **Swasthya Setu Health RAG Assistant**. Upload a handwritten prescription or select a patient on the left to ask about medicines, dosages, precautions, diagnostic reports, or follow-up plans.',
     },
   ]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [lastTrace, setLastTrace] = useState(null);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showRxModal, setShowRxModal] = useState(false);
   const [coords, setCoords] = useState({ lat: 28.5672, lng: 77.21 });
   const endRef = useRef(null);
 
@@ -173,7 +180,34 @@ export default function App() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2 text-xs">
+        <div className="flex items-center gap-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setActiveView('patient')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              activeView === 'patient'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <MessageSquareHeart className="w-3.5 h-3.5" />
+            Patient RAG Assistant
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveView('doctor')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors ${
+              activeView === 'doctor'
+                ? 'bg-white text-blue-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <ClipboardList className="w-3.5 h-3.5" />
+            Doctor Visit Summary
+          </button>
+        </div>
+
+        <div className="hidden md:flex items-center gap-2 text-xs">
           {health ? (
             <>
               <span className="px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">
@@ -191,7 +225,9 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main 3-column Workspace */}
+      {activeView === 'doctor' ? (
+        <DoctorDashboard patients={patients} />
+      ) : (
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-[270px_1fr_400px] min-h-0">
         {/* Left Sidebar */}
         <aside className="bg-white border-r border-slate-200 p-4 flex flex-col gap-4 overflow-y-auto">
@@ -242,14 +278,24 @@ export default function App() {
             </select>
           </div>
 
-          <button
-            onClick={() => setShowAddModal(true)}
-            disabled={!selectedPatientId}
-            className="w-full py-2.5 px-3 rounded-xl bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add &amp; Index Record
-          </button>
+          <div className="space-y-2">
+            <button
+              onClick={() => setShowRxModal(true)}
+              disabled={!selectedPatientId}
+              className="w-full py-2.5 px-3 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors shadow-xs"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Upload Prescription
+            </button>
+            <button
+              onClick={() => setShowAddModal(true)}
+              disabled={!selectedPatientId}
+              className="w-full py-2 px-3 rounded-xl bg-slate-900 text-white text-xs font-medium hover:bg-slate-800 flex items-center justify-center gap-1.5 disabled:opacity-50 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add &amp; Index Record
+            </button>
+          </div>
 
           <div className="mt-auto space-y-2 text-[11px] text-slate-500 bg-slate-50 p-3 rounded-xl border border-slate-200">
             <div className="flex items-center gap-1.5 font-medium text-slate-700">
@@ -408,6 +454,27 @@ export default function App() {
           directory={directory}
         />
       </div>
+      )}
+
+      {showRxModal && (
+        <PrescriptionUploadModal
+          patientId={selectedPatientId}
+          patientName={activePatient?.full_name || selectedPatientId}
+          llmMode={health?.llm_mode}
+          onClose={() => setShowRxModal(false)}
+          onUploaded={(saved) => {
+            refreshPatientRecords(selectedPatientId);
+            loadBootstrap();
+            setMessages((prev) => [
+              ...prev,
+              {
+                role: 'assistant',
+                content: `Uploaded & indexed prescription **${saved.file_name || saved.id}** (${saved.doctor_name}, ${saved.visit_date}) with **${saved.medicines?.length || 0} medicines** and **${saved.precautions?.length || 0} precautions**. Ask me anything about your dosages, precautions, or follow-up plan!`,
+              },
+            ]);
+          }}
+        />
+      )}
 
       {showAddModal && (
         <AddRecordModal

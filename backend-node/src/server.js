@@ -3,6 +3,7 @@ import http from 'node:http';
 import { LANGUAGE_NAMES, askChatbot, getHaversineDistance } from './agent.js';
 import { getSettings } from './config.js';
 import { initDb, openDb } from './db.js';
+import { generateDoctorVisitSummary, saveAndIndexPrescription } from './prescriptions.js';
 import { indexAllPatients, indexPatientRecords, searchRag } from './rag.js';
 
 function sendJson(res, statusCode, payload) {
@@ -140,6 +141,9 @@ export function createAppServer({ dbPath = null } = {}) {
                WHERE c.patient_id = ? ORDER BY c.created_at DESC`
             )
             .all(patientId);
+          const prescriptions = db
+            .prepare('SELECT * FROM prescriptions WHERE patient_id = ? ORDER BY visit_date DESC, created_at DESC')
+            .all(patientId);
           const chunks = db.prepare('SELECT id, source_type, title, content FROM rag_chunks WHERE patient_id = ?').all(patientId);
 
           return sendJson(res, 200, {
@@ -161,6 +165,20 @@ export function createAppServer({ dbPath = null } = {}) {
               vitals: JSON.parse(t.vitals || '{}'),
             })),
             transcripts,
+            prescriptions: prescriptions.map((rx) => ({
+              id: rx.id,
+              doctor_name: rx.doctor_name,
+              visit_date: rx.visit_date,
+              file_name: rx.file_name,
+              mime_type: rx.mime_type,
+              image_data_url: rx.image_data_url,
+              raw_text: rx.raw_text,
+              medicines: JSON.parse(rx.medicines_json || '[]'),
+              precautions: JSON.parse(rx.precautions_json || '[]'),
+              follow_up_instructions: rx.follow_up_instructions,
+              extraction_method: rx.extraction_method,
+              created_at: rx.created_at,
+            })),
             referrals,
             appointments,
             consultations,
@@ -258,6 +276,40 @@ export function createAppServer({ dbPath = null } = {}) {
         }
         const results = await searchRag(body.query, body.patient_id, Number(body.top_k || 4), dbPath);
         return sendJson(res, 200, { patient_id: body.patient_id, query: body.query, results });
+      }
+
+      const rxMatch = pathname.match(/^\/api\/patients\/([^/]+)\/prescriptions$/);
+      if (req.method === 'POST' && rxMatch) {
+        const patientId = decodeURIComponent(rxMatch[1]);
+        const body = await readJsonBody(req);
+        try {
+          const saved = await saveAndIndexPrescription({
+            patientId,
+            fileName: body.file_name || 'prescription.txt',
+            mimeType: body.mime_type || 'text/plain',
+            fileBase64: body.file_base64 || '',
+            rawText: body.raw_text || '',
+            doctorName: body.doctor_name || '',
+            visitDate: body.visit_date || '',
+            dbPath,
+          });
+          return sendJson(res, 200, saved);
+        } catch (err) {
+          const code = err.message === 'Patient not found' ? 404 : 400;
+          return sendJson(res, code, { detail: err.message });
+        }
+      }
+
+      if (req.method === 'GET' && pathname === '/api/doctor/patient-summary') {
+        const q = url.searchParams.get('q') || url.searchParams.get('patient_id') || '';
+        if (!q.trim()) {
+          return sendJson(res, 400, { detail: 'Query parameter q (patient ID, phone, or ABHA ID) is required' });
+        }
+        const summary = await generateDoctorVisitSummary(q, dbPath);
+        if (!summary) {
+          return sendJson(res, 404, { detail: `No patient found matching "${q}"` });
+        }
+        return sendJson(res, 200, summary);
       }
 
       const reindexMatch = pathname.match(/^\/api\/rag\/reindex\/([^/]+)$/);

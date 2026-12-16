@@ -366,6 +366,30 @@ class AgentToolkit:
         ]
         return self._record("get_active_referrals", {"patient_id": pid}, {"referrals": referrals})
 
+    def get_patient_prescriptions(self, patient_id: str | None = None) -> str:
+        """Fetches uploaded prescriptions, prescribed medicines, dosages, precautions, and follow-up advice."""
+        pid = self.patient_id
+        with get_conn(self.db_path) as conn:
+            rows = conn.execute(
+                "SELECT * FROM prescriptions WHERE patient_id = ? ORDER BY visit_date DESC, created_at DESC",
+                (pid,),
+            ).fetchall()
+        prescriptions = [
+            {
+                "id": rx["id"],
+                "doctor_name": rx["doctor_name"],
+                "visit_date": rx["visit_date"],
+                "file_name": rx["file_name"],
+                "medicines": json.loads(rx["medicines_json"] or "[]"),
+                "precautions": json.loads(rx["precautions_json"] or "[]"),
+                "follow_up_instructions": rx["follow_up_instructions"],
+                "extraction_method": rx["extraction_method"],
+                "raw_text": rx["raw_text"],
+            }
+            for rx in rows
+        ]
+        return self._record("get_patient_prescriptions", {"patient_id": pid}, {"prescriptions": prescriptions})
+
     def as_gemini_tools(self) -> list[Callable[..., str]]:
         return [
             self.get_patient_details,
@@ -377,6 +401,7 @@ class AgentToolkit:
             self.find_nearby_practitioners,
             self.get_reports_status,
             self.get_active_referrals,
+            self.get_patient_prescriptions,
         ]
 
 
@@ -489,8 +514,33 @@ def _run_local_agent(
         else:
             sections.append("**Active Referrals:** No referrals recorded for this patient.")
 
-    # 5. Profile / Allergies / Medications / Chronic conditions
-    if any(word in q for word in ["allerg", "blood", "chronic", "medic", "history", "profile", "surgery", "surgeries"]):
+    # 5. Prescription / Medicines / Precautions / Follow-up
+    if any(
+        w in q
+        for w in [
+            "prescri", "rx", "medic", "tablet", "capsule", "pill", "dose",
+            "dosage", "precaut", "diet", "avoid", "food", "follow-up", "follow up",
+        ]
+    ):
+        rxs = json.loads(toolkit.get_patient_prescriptions())["prescriptions"]
+        if rxs:
+            latest = rxs[0]
+            med_lines = [
+                f"- **{m.get('name')}** — {m.get('dosage', 'As directed')} "
+                f"{'(' + m['frequency'] + ')' if m.get('frequency') else ''} "
+                f"{'[' + m['duration'] + ']' if m.get('duration') else ''}".strip()
+                for m in latest.get("medicines", [])
+            ]
+            prec_lines = [f"- {p}" for p in latest.get("precautions", [])]
+            sections.append(
+                f"**From Your Uploaded Prescription ({latest['doctor_name']}, {latest['visit_date']}):**\n"
+                + (f"**Medicines & Dosage:**\n" + "\n".join(med_lines) + "\n\n" if med_lines else "")
+                + (f"**Precautions & Lifestyle Advice:**\n" + "\n".join(prec_lines) + "\n\n" if prec_lines else "")
+                + f"**Follow-Up:** {latest.get('follow_up_instructions') or 'As advised'}"
+            )
+
+    # 6. Profile / Allergies / Chronic conditions
+    if any(word in q for word in ["allerg", "blood", "chronic", "history", "profile", "surgery", "surgeries"]):
         prof = json.loads(toolkit.get_patient_details())
         if "error" not in prof:
             meds = ", ".join(prof["current_medications"]) or "None"
@@ -514,12 +564,15 @@ def _run_local_agent(
             ]
             sections.append("**Diagnostic Test Reports:**\n" + "\n".join(lines))
 
-    # 7. Always run RAG search for clinical / transcript / symptom / general record questions
+    # 7. Always run RAG search for clinical / transcript / prescription / symptom questions
     should_search_rag = (
         not sections
         or any(
             word in q
-            for word in ["symptom", "meeting", "transcript", "doctor say", "note", "cough", "pain", "record", "summary", "explain"]
+            for word in [
+                "symptom", "meeting", "transcript", "doctor say", "note", "cough", "pain",
+                "record", "summary", "explain", "prescri", "rx", "medic", "precaut", "diet", "follow",
+            ]
         )
     )
     if should_search_rag:

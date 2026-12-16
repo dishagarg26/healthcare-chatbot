@@ -34,6 +34,12 @@ MEDICAL_SYNONYMS: dict[str, list[str]] = {
     "xray": ["radiograph", "scan", "imaging", "mammogram"],
     "doctor": ["review", "notes", "consultation", "transcript"],
     "transcript": ["meeting", "consultation", "conversation"],
+    "prescription": ["prescribed", "rx", "medicine", "medicines", "dosage", "precaution", "precautions", "followup"],
+    "prescribed": ["prescription", "rx", "medicine", "medicines", "tablet", "capsule"],
+    "dosage": ["dose", "tablet", "daily", "morning", "night", "meals", "frequency"],
+    "precaution": ["precautions", "avoid", "diet", "lifestyle", "warning", "allergy"],
+    "precautions": ["precaution", "avoid", "diet", "lifestyle", "warning"],
+    "diet": ["food", "avoid", "drink", "precautions", "lifestyle"],
 }
 
 
@@ -225,6 +231,34 @@ def index_patient_records(patient_id: str, db_path: str | None = None) -> int:
                     title=f"Consultation Transcript ({tr['consultation_date']})",
                     full_text=tr_text,
                     extra_metadata={"consultation_date": tr["consultation_date"]},
+                )
+            )
+
+        prescriptions = conn.execute(
+            "SELECT * FROM prescriptions WHERE patient_id = ?", (patient_id,)
+        ).fetchall()
+        for rx in prescriptions:
+            meds = "; ".join(
+                f"{m.get('name', '')} ({m.get('dosage', '')} {m.get('frequency', '')} {m.get('duration', '')} {m.get('notes', '')})".strip()
+                for m in json.loads(rx["medicines_json"] or "[]")
+            )
+            precautions = "; ".join(json.loads(rx["precautions_json"] or "[]"))
+            rx_text = (
+                f"Prescription from {rx['doctor_name'] or 'Doctor'} on {rx['visit_date']} (File: {rx['file_name'] or 'uploaded'}).\n"
+                f"Prescribed Medicines & Dosage: {meds or 'See raw text'}.\n"
+                f"Precautions & Dietary/Lifestyle Advice: {precautions or 'None listed'}.\n"
+                f"Follow-up Instructions: {rx['follow_up_instructions'] or 'None listed'}.\n"
+                f"Raw Prescription Text: {rx['raw_text']}"
+            )
+            all_records.extend(
+                _upsert_local_chunks(
+                    conn,
+                    patient_id=patient_id,
+                    source_type="prescription",
+                    source_id=rx["id"],
+                    title=f"Prescription - {rx['doctor_name'] or 'Doctor'} ({rx['visit_date']})",
+                    full_text=rx_text,
+                    extra_metadata={"visit_date": rx["visit_date"], "doctor_name": rx["doctor_name"]},
                 )
             )
 

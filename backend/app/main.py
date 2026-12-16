@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from app.agent import LANGUAGE_NAMES, ask_chatbot, get_haversine_distance
 from app.config import settings
 from app.db import get_conn, init_db
+from app.prescriptions import generate_doctor_visit_summary, save_and_index_prescription
 from app.rag import index_all_patients, index_patient_records, search_rag
 from app.sarvam import SarvamService
 
@@ -66,6 +67,15 @@ class AddDiagnosticTestRequest(BaseModel):
     confidence: float = Field(default=0.85, ge=0.0, le=1.0)
     symptoms: list[str] = Field(default_factory=list)
     doctor_notes: str | None = None
+
+
+class AddPrescriptionRequest(BaseModel):
+    file_name: str = Field(default="prescription.txt")
+    mime_type: str = Field(default="text/plain")
+    file_base64: str = Field(default="")
+    raw_text: str = Field(default="")
+    doctor_name: str = Field(default="")
+    visit_date: str = Field(default="")
 
 
 class RagSearchRequest(BaseModel):
@@ -187,6 +197,10 @@ def get_patient_records(patient_id: str) -> dict[str, Any]:
             """,
             (patient_id,),
         ).fetchall()
+        prescriptions = conn.execute(
+            "SELECT * FROM prescriptions WHERE patient_id = ? ORDER BY visit_date DESC, created_at DESC",
+            (patient_id,),
+        ).fetchall()
         chunks = conn.execute(
             "SELECT id, source_type, title, content FROM rag_chunks WHERE patient_id = ?",
             (patient_id,),
@@ -222,6 +236,23 @@ def get_patient_records(patient_id: str) -> dict[str, Any]:
             for t in tests
         ],
         "transcripts": [dict(tr) for tr in transcripts],
+        "prescriptions": [
+            {
+                "id": rx["id"],
+                "doctor_name": rx["doctor_name"],
+                "visit_date": rx["visit_date"],
+                "file_name": rx["file_name"],
+                "mime_type": rx["mime_type"],
+                "image_data_url": rx["image_data_url"],
+                "raw_text": rx["raw_text"],
+                "medicines": json.loads(rx["medicines_json"] or "[]"),
+                "precautions": json.loads(rx["precautions_json"] or "[]"),
+                "follow_up_instructions": rx["follow_up_instructions"],
+                "extraction_method": rx["extraction_method"],
+                "created_at": rx["created_at"],
+            }
+            for rx in prescriptions
+        ],
         "referrals": [dict(r) for r in referrals],
         "appointments": [dict(a) for a in appointments],
         "consultations": [dict(c) for c in consultations],
@@ -282,6 +313,31 @@ def add_diagnostic_test(patient_id: str, payload: AddDiagnosticTestRequest) -> d
         )
     chunk_count = index_patient_records(patient_id)
     return {"id": test_id, "indexed_chunks": chunk_count, "message": "Diagnostic test added and indexed into RAG."}
+
+
+@app.post("/api/patients/{patient_id}/prescriptions")
+def upload_prescription(patient_id: str, payload: AddPrescriptionRequest) -> dict[str, Any]:
+    try:
+        return save_and_index_prescription(
+            patient_id=patient_id,
+            file_name=payload.file_name,
+            mime_type=payload.mime_type,
+            file_base64=payload.file_base64,
+            raw_text=payload.raw_text,
+            doctor_name=payload.doctor_name,
+            visit_date=payload.visit_date,
+        )
+    except ValueError as exc:
+        code = 404 if "not found" in str(exc).lower() else 400
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
+
+
+@app.get("/api/doctor/patient-summary")
+def doctor_patient_summary(q: str) -> dict[str, Any]:
+    summary = generate_doctor_visit_summary(q)
+    if not summary:
+        raise HTTPException(status_code=404, detail=f'No patient found matching "{q}"')
+    return summary
 
 
 @app.post("/api/rag/search")

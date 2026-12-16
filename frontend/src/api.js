@@ -27,6 +27,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  uploadPrescription: (patientId, payload) =>
+    request(`/patients/${patientId}/prescriptions`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  getDoctorPatientSummary: (query) =>
+    request(`/doctor/patient-summary?q=${encodeURIComponent(query)}`),
   ragSearch: (payload) =>
     request('/rag/search', {
       method: 'POST',

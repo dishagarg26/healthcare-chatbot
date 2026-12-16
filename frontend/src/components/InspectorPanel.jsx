@@ -11,6 +11,7 @@ import {
   Building2,
   Stethoscope,
   MapPin,
+  Pill,
 } from 'lucide-react';
 import { api } from '../api';
 
@@ -174,6 +175,31 @@ export default function InspectorPanel({ patientId, records, lastTrace, director
                     </div>
                     {t.doctor_notes && (
                       <div className="text-slate-700 mt-1 italic">&ldquo;{t.doctor_notes}&rdquo;</div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <h3 className="font-semibold text-slate-700 mb-1.5 flex items-center gap-1.5">
+                <Pill className="w-3.5 h-3.5 text-blue-600" />
+                Prescriptions ({records.prescriptions?.length || 0})
+              </h3>
+              <div className="space-y-2">
+                {(records.prescriptions || []).map((rx) => (
+                  <div key={rx.id} className="border border-blue-200 rounded-lg p-2.5 bg-blue-50/30">
+                    <div className="flex items-center justify-between font-semibold text-slate-800">
+                      <span>{rx.doctor_name}</span>
+                      <span className="text-[10px] text-slate-500">{rx.visit_date}</span>
+                    </div>
+                    <div className="text-slate-600 mt-1">
+                      {rx.medicines?.length || 0} medicines • {rx.precautions?.length || 0} precautions
+                    </div>
+                    {rx.follow_up_instructions && (
+                      <div className="text-[11px] text-emerald-700 mt-1">
+                        Follow-up: {rx.follow_up_instructions}
+                      </div>
                     )}
                   </div>
                 ))}

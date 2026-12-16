@@ -113,6 +113,23 @@ CREATE TABLE IF NOT EXISTS consultations (
     FOREIGN KEY (patient_id) REFERENCES patients(id)
 );
 
+CREATE TABLE IF NOT EXISTS prescriptions (
+    id TEXT PRIMARY KEY,
+    patient_id TEXT NOT NULL,
+    doctor_name TEXT,
+    visit_date TEXT NOT NULL,
+    file_name TEXT,
+    mime_type TEXT,
+    image_data_url TEXT,
+    raw_text TEXT NOT NULL,
+    medicines_json TEXT DEFAULT '[]',
+    precautions_json TEXT DEFAULT '[]',
+    follow_up_instructions TEXT,
+    extraction_method TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (patient_id) REFERENCES patients(id)
+);
+
 CREATE TABLE IF NOT EXISTS rag_chunks (
     id TEXT PRIMARY KEY,
     patient_id TEXT NOT NULL,
@@ -468,4 +485,62 @@ def _seed_demo_data(conn: sqlite3.Connection) -> None:
         ) VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         consultations,
+    )
+
+    conn.executemany(
+        """
+        INSERT INTO prescriptions (
+            id, patient_id, doctor_name, visit_date, file_name, mime_type,
+            image_data_url, raw_text, medicines_json, precautions_json,
+            follow_up_instructions, extraction_method, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        [
+            (
+                "rx-aarav-001",
+                "pat-aarav-001",
+                "Dr. Ananya Mehta",
+                "2026-12-02",
+                "rx_aarav_dec02.txt",
+                "text/plain",
+                None,
+                "Rx - Dr. Ananya Mehta (AIIMS Chest & TB Clinic)\nDate: 2026-12-02\nSymptoms: 3-week dry cough, night sweats, mild evening fever.\nMedicines:\n1. Tab Amlodipine 5mg - 1 tablet once daily in the morning after breakfast (Continue)\n2. Salbutamol Inhaler 100mcg - 2 puffs as needed for wheezing\n3. Tab Azithromycin 500mg - 1 tablet daily after lunch for 5 days (Avoid Penicillin/Amoxicillin due to allergy)\nPrecautions & Diet:\n- Strictly avoid cold drinks, dusty environments, and smoke exposure.\n- Drink warm fluids and wear a mask around family until sputum CBNAAT report is reviewed.\n- Check blood pressure twice weekly.\nFollow-up: Return after 15 days with sputum CBNAAT report.",
+                json.dumps([
+                    {"name": "Tab Amlodipine 5mg", "dosage": "1 tablet", "frequency": "Once daily (morning)", "duration": "Ongoing", "notes": "After breakfast"},
+                    {"name": "Salbutamol Inhaler 100mcg", "dosage": "2 puffs", "frequency": "As needed (PRN)", "duration": "Ongoing", "notes": "For wheezing/breathlessness"},
+                    {"name": "Tab Azithromycin 500mg", "dosage": "1 tablet", "frequency": "Once daily (after lunch)", "duration": "5 days", "notes": "Penicillin-safe alternative"},
+                ]),
+                json.dumps([
+                    "Strictly avoid Penicillin/beta-lactam antibiotics (documented allergy).",
+                    "Avoid cold drinks, dust exposure, and smoke.",
+                    "Drink warm fluids and wear a mask until sputum CBNAAT review.",
+                    "Monitor blood pressure twice weekly.",
+                ]),
+                "Follow up after 15 days with sputum CBNAAT report.",
+                "seeded_clinical_record",
+                "2026-12-02T11:00:00Z",
+            ),
+            (
+                "rx-priya-001",
+                "pat-priya-002",
+                "Dr. Kavita Iyer",
+                "2026-12-11",
+                "rx_priya_dec11.txt",
+                "text/plain",
+                None,
+                "Rx - Dr. Kavita Iyer\nDate: 2026-12-11\nSymptoms: Routine annual screening, mild localized tenderness.\nMedicines:\n1. Tab Metformin 500mg - 1 tablet twice daily before meals (Continue)\n2. Cap Vitamin D3 60000 IU - 1 capsule once a week after dinner for 8 weeks\nPrecautions & Diet:\n- Low-glycemic diet; avoid refined sugar and late-night snacks.\n- 30 minutes brisk walk daily.\nFollow-up: Repeat annual screening in 12 months; return sooner if new lump appears.",
+                json.dumps([
+                    {"name": "Tab Metformin 500mg", "dosage": "1 tablet", "frequency": "Twice daily (before meals)", "duration": "Ongoing", "notes": "Continue for Type 2 Diabetes"},
+                    {"name": "Cap Vitamin D3 60000 IU", "dosage": "1 capsule", "frequency": "Once weekly (after dinner)", "duration": "8 weeks", "notes": "Take with milk/meal"},
+                ]),
+                json.dumps([
+                    "Follow a low-glycemic diet; avoid refined sugar and late-night snacks.",
+                    "Do 30 minutes of brisk walking daily.",
+                    "Avoid Sulfa drugs (documented allergy).",
+                ]),
+                "Repeat screening in 12 months; consult immediately if any new lump appears.",
+                "seeded_clinical_record",
+                "2026-12-11T15:30:00Z",
+            ),
+        ],
     )

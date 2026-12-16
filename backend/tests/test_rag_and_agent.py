@@ -112,3 +112,44 @@ def test_nearby_doctors_and_appointment_booking(temp_client: TestClient):
     )
     assert book_res.status_code == 200
     assert "Booked an in-person diagnostic appointment" in book_res.json()["reply"]
+
+
+def test_prescription_upload_and_doctor_visit_summary(temp_client: TestClient):
+    import base64
+
+    rx_text = (
+        "Rx - Dr. Rajeshwar Singh\n"
+        "Date: 2026-12-16\n"
+        "Medicines:\n"
+        "1. Tab Aceclofenac 100mg - 1 tablet twice daily after meals for 7 days\n"
+        "Precautions & Diet:\n"
+        "- Immobilize right wrist with splint; avoid lifting heavy objects.\n"
+        "Follow-up: Return after 15 days for repeat wrist X-ray.\n"
+    )
+    up_res = temp_client.post(
+        "/api/patients/pat-rohan-003/prescriptions",
+        json={
+            "file_name": "wrist_rx.txt",
+            "mime_type": "text/plain",
+            "file_base64": base64.b64encode(rx_text.encode("utf-8")).decode("utf-8"),
+        },
+    )
+    assert up_res.status_code == 200
+    assert len(up_res.json()["medicines"]) == 1
+
+    ask_res = temp_client.post(
+        "/api/chatbot/query",
+        json={
+            "patient_id": "pat-rohan-003",
+            "message": "What medicines and precautions were prescribed in my uploaded prescription?",
+        },
+    )
+    assert ask_res.status_code == 200
+    assert "Aceclofenac" in ask_res.json()["reply"]
+
+    sum_res = temp_client.get("/api/doctor/patient-summary?q=pat-aarav-001")
+    assert sum_res.status_code == 200
+    summary = sum_res.json()
+    assert summary["patient"]["id"] == "pat-aarav-001"
+    assert len(summary["prescribed_medicines"]) >= 1
+    assert len(summary["follow_up_instructions"]) >= 1
